@@ -19,6 +19,9 @@ Lightweight Emacs integration for the Antigravity CLI (`agy`), powered by `ghost
 ```elisp
 (use-package agy
   :straight (:local-repo "~/Work/agy.el")
+  :custom
+  (agy-environment '("AGY_CLI_HIDE_LOGO=1"
+                     "AGY_CLI_HIDE_ACCOUNT=1"))
   :bind (("C-c A" . agy)
          :map project-prefix-map
          ("a" . agy-project)

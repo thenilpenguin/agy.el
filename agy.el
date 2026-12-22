@@ -47,6 +47,11 @@
   :type '(repeat string)
   :group 'agy)
 
+(defcustom agy-environment nil
+  "Extra environment variables for `agy' processes (list of \"VAR=VALUE\")."
+  :type '(repeat string)
+  :group 'agy)
+
 (defcustom agy-buffer-name "*agy*"
   "Base buffer name for non-project `agy' sessions."
   :type 'string
@@ -179,7 +184,8 @@ When NEW-BUFFER is non-nil, always generate a fresh buffer name."
       (setq default-directory (expand-file-name dir)))
     ;; Display the buffer first so `ghostel-exec' sizes the PTY to the window.
     (pop-to-buffer buf agy-display-buffer-action)
-    (ghostel-exec buf agy-program args full-identity)
+    (let ((process-environment (append agy-environment process-environment)))
+      (ghostel-exec buf agy-program args full-identity))
     buf))
 
 ;;; Non-project interactive commands
