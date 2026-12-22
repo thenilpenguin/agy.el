@@ -14,15 +14,26 @@ Lightweight Emacs integration for the Antigravity CLI (`agy`), powered by `ghost
 - **`M-x agy-set-project` / `M-x agy-forget-project`**: Update or remove persisted `project.el` → Antigravity `--project` mappings.
 - Integrated with `project-switch-commands` (`C-x p p` → `a`).
 
+### Annotations (files & Magit diffs)
+- **`C-c r a` (`agy-annotate`)**: Annotate the line or selected region in any saved file or Magit diff hunk. Adds an inline review overlay and queues the note.
+- **`C-c r s` (`agy-annotate-send`)**: Pastes all queued annotations for the current project into the live `agy` buffer (via bracketed paste, without auto-submitting) and clears the overlays.
+- **`C-c r l` (`agy-annotate-list`)**: Jump to any queued annotation.
+- **`C-c r d` (`agy-annotate-remove`) / `C-c r c` (`agy-annotate-clear`)**: Remove one annotation or clear the queue.
+
 ## Setup (`straight.el`)
 
 ```elisp
 (use-package agy
-  :straight (:local-repo "~/Work/agy.el")
+  :straight (agy :type git :host github :repo "thenilpenguin/agy.el")
   :custom
   (agy-environment '("AGY_CLI_HIDE_LOGO=1"
                      "AGY_CLI_HIDE_ACCOUNT=1"))
   :bind (("C-c A" . agy)
+         ("C-c r a" . agy-annotate)
+         ("C-c r s" . agy-annotate-send)
+         ("C-c r l" . agy-annotate-list)
+         ("C-c r d" . agy-annotate-remove)
+         ("C-c r c" . agy-annotate-clear)
          :map project-prefix-map
          ("a" . agy-project)
          ("A" . agy-project-new)))
