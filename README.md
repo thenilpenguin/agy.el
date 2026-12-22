@@ -1,0 +1,26 @@
+# agy.el
+
+Lightweight Emacs integration for the Antigravity CLI (`agy`), powered by `ghostel` and `project.el` (modeled after `ghostel` / `ghostel-project`).
+
+## Commands
+
+### Non-project (default Antigravity project)
+- **`C-c A` (`agy`)**: Opens or switches to `*agy*` in `default-directory` without `--project`. With `C-u`, creates a new buffer.
+- **`M-x agy-new`**: Always creates a new `*agy*<N>` buffer in `default-directory`.
+
+### Project-scoped (`project.el`)
+- **`C-x p a` (`agy-project`)**: Always goes through `project.el` (`(project-current t)`), opens or switches to `*<project>-agy*` at the project root with `agy --project <name>` (prompting once and saving the mapping in `~/.config/emacs/agy-projects.eld`). With `C-u`, re-prompts and updates the mapping.
+- **`C-x p A` (`agy-project-new`)**: Starts an additional parallel `agy` buffer for the current `project.el` project.
+- **`M-x agy-set-project` / `M-x agy-forget-project`**: Update or remove persisted `project.el` → Antigravity `--project` mappings.
+- Integrated with `project-switch-commands` (`C-x p p` → `a`).
+
+## Setup (`straight.el`)
+
+```elisp
+(use-package agy
+  :straight (:local-repo "~/Work/agy.el")
+  :bind (("C-c A" . agy)
+         :map project-prefix-map
+         ("a" . agy-project)
+         ("A" . agy-project-new)))
+```
