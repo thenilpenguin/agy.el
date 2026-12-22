@@ -12,9 +12,12 @@
 ;;
 ;; - `agy' / `agy-new': non-project sessions in `default-directory'
 ;;   without `--project' (opens the default Antigravity project).
+;; - `agy-remote' / `agy-remote-new': remote-agent sessions running
+;;   `agy --remote-agent' with optional `--project', not tied to `project.el'.
 ;; - `agy-project' / `agy-project-new': `project.el'-scoped sessions at
-;;   the project root with `--project <name>', prompting on first use
-;;   and persisting the mapping in `agy-projects-file'.
+;;   the project root with optional `--project <name>', prompting on
+;;   first use and persisting the mapping in `agy-projects-file' (leaving
+;;   the prompt empty skips `--project' without saving).
 ;;
 ;; Typical configuration:
 ;;
@@ -31,6 +34,7 @@
 (require 'ghostel)
 (require 'pp)
 (require 'project)
+(require 'subr-x)
 
 (defgroup agy nil
   "Antigravity CLI integration for Emacs."
@@ -54,6 +58,11 @@
 
 (defcustom agy-buffer-name "*agy*"
   "Base buffer name for non-project `agy' sessions."
+  :type 'string
+  :group 'agy)
+
+(defcustom agy-remote-buffer-name "*agy-remote*"
+  "Base buffer name for remote-agent `agy' sessions."
   :type 'string
   :group 'agy)
 
@@ -91,6 +100,10 @@
   "Return the default buffer name for `project.el' project PROJ."
   (format "*%s-agy*" (project-name proj)))
 
+(defun agy--dir-buffer-name (dir)
+  "Return the default buffer name for directory DIR."
+  (format "*%s-agy*" (agy--dir-basename dir)))
+
 (defun agy--read-projects ()
   "Read the project-root -> Antigravity project alist from `agy-projects-file'."
   (when (file-readable-p agy-projects-file)
@@ -120,15 +133,24 @@
    (cl-remove-if-not #'stringp (mapcar #'cdr alist))
    :test #'string=))
 
-(defun agy--prompt-project-name (root &optional current)
-  "Prompt for the Antigravity `--project' name to associate with ROOT.
-CURRENT, if non-nil, is offered as the default; otherwise ROOT's basename."
+(defun agy--prompt-project-name (&optional root current)
+  "Prompt for the Antigravity `--project' name, optionally scoped to ROOT.
+CURRENT, if non-nil, is shown in the prompt.  Returns nil if the user
+submits an empty string so `--project' can be skipped without saving."
   (let* ((alist (agy--read-projects))
          (candidates (agy--known-project-names alist))
-         (default (or current (agy--dir-basename root)))
-         (prompt (format "Antigravity project for %s (default %s): " root default))
-         (choice (completing-read prompt candidates nil nil nil nil default)))
-    (if (string-empty-p choice) default choice)))
+         (prompt (cond
+                  ((and root current)
+                   (format "Antigravity project for %s (current %s, empty to skip): "
+                           root current))
+                  (root
+                   (format "Antigravity project for %s (empty to skip): " root))
+                  (t
+                   "Antigravity project (empty to skip): ")))
+         (choice (string-trim
+                  (completing-read prompt candidates nil nil nil nil ""))))
+    (unless (string-empty-p choice)
+      choice)))
 
 (defun agy--save-mapping (root agy-proj)
   "Associate ROOT with AGY-PROJ in `agy-projects-file' and return AGY-PROJ."
@@ -142,15 +164,20 @@ CURRENT, if non-nil, is offered as the default; otherwise ROOT's basename."
     agy-proj))
 
 (defun agy--resolve-project-name (root &optional prompt)
-  "Return the Antigravity `--project' name for project ROOT.
+  "Return the Antigravity `--project' name for project ROOT, or nil.
 When PROMPT is non-nil or ROOT is not yet mapped, prompt the user and
-persist the chosen name."
+persist the chosen name.  If the user submits an empty string, return
+nil and leave `agy-projects-file' unchanged."
   (let* ((key (agy--normalize-dir root))
          (alist (agy--read-projects))
-         (saved (or agy-project-name (cdr (assoc key alist)))))
+         (saved (or (and agy-project-name
+                         (file-in-directory-p default-directory
+                                              (expand-file-name key)))
+                    (cdr (assoc key alist)))))
     (if (and saved (not prompt))
         saved
-      (agy--save-mapping key (agy--prompt-project-name key saved)))))
+      (when-let* ((chosen (agy--prompt-project-name key saved)))
+        (agy--save-mapping key chosen)))))
 
 ;;; Buffer management & launching
 
@@ -213,6 +240,105 @@ Like \\[universal-argument] `agy'."
   (interactive)
   (agy t))
 
+(defun agy--remote-buffer-name (&optional agy-proj)
+  "Return the default buffer name for a remote agent with optional AGY-PROJ."
+  (if agy-proj
+      (format "*%s-agy-remote*" agy-proj)
+    agy-remote-buffer-name))
+
+(defun agy--remote-args (agy-proj)
+  "Return CLI argument list for a remote agent with optional AGY-PROJ."
+  (append (list "--remote-agent")
+          (when agy-proj (list "--project" agy-proj))
+          agy-extra-args))
+
+(defun agy--remote-identity (&optional agy-proj)
+  "Return `ghostel' identity alist for a remote agent and optional AGY-PROJ."
+  (append '((kind . agy) (scope . remote))
+          (when agy-proj `((agy-project . ,agy-proj)))))
+
+;;; Remote-agent interactive commands
+
+;;;###autoload
+(defun agy-remote (&optional arg)
+  "Open or switch to a remote-agent Antigravity CLI buffer (`agy --remote-agent').
+Not tied to `project.el'.  When spawning a new buffer, prompts for an
+optional Antigravity `--project' name; leaving the prompt empty skips
+`--project' without saving anything.
+With prefix argument ARG (\\[universal-argument]), always create a new buffer."
+  (interactive "P")
+  (let* ((pattern '((kind . agy) (scope . remote)))
+         (existing (and (not arg) (agy--find-live-buffer pattern))))
+    (if existing
+        (pop-to-buffer existing agy-display-buffer-action)
+      (let ((agy-proj (agy--prompt-project-name)))
+        (agy--launch default-directory
+                     (agy--remote-buffer-name agy-proj)
+                     (agy--remote-args agy-proj)
+                     (agy--remote-identity agy-proj)
+                     (and arg t))))))
+
+;;;###autoload
+(defun agy-remote-new ()
+  "Create a new remote-agent Antigravity CLI buffer (`agy --remote-agent').
+Like \\[universal-argument] `agy-remote'."
+  (interactive)
+  (agy-remote t))
+
+(defun agy--project-args (agy-proj)
+  "Return CLI argument list for AGY-PROJ (may be nil to skip `--project')."
+  (if agy-proj
+      (append (list "--project" agy-proj) agy-extra-args)
+    (copy-sequence agy-extra-args)))
+
+(defun agy--project-identity (root &optional agy-proj)
+  "Return `ghostel' identity alist for project ROOT and optional AGY-PROJ."
+  (append `((kind . agy) (scope . project) (project-root . ,root))
+          (when agy-proj `((agy-project . ,agy-proj)))))
+
+(defun agy--open-for-root (root &optional prompt new-buffer base-name)
+  "Open or switch to a project-scoped `agy' buffer for directory ROOT.
+When PROMPT is non-nil, re-prompt for the Antigravity `--project' name.
+When NEW-BUFFER is non-nil, always create a fresh buffer.
+BASE-NAME overrides the default buffer name derived from ROOT."
+  (let* ((norm-root (agy--normalize-dir root))
+         (buf-name (or base-name (agy--dir-buffer-name norm-root)))
+         (pattern `((kind . agy) (scope . project) (project-root . ,norm-root)))
+         (existing (and (not new-buffer)
+                        (not prompt)
+                        (agy--find-live-buffer pattern))))
+    (if existing
+        (pop-to-buffer existing agy-display-buffer-action)
+      (let ((agy-proj (agy--resolve-project-name norm-root prompt)))
+        (agy--launch norm-root
+                     buf-name
+                     (agy--project-args agy-proj)
+                     (agy--project-identity norm-root agy-proj)
+                     (or new-buffer
+                         (and prompt (agy--find-live-buffer pattern))))))))
+
+(defun agy--set-project-for-root (root)
+  "Prompt for and save the Antigravity `--project' name for ROOT.
+If the user submits an empty string, nothing is saved."
+  (let* ((key (agy--normalize-dir root))
+         (current (cdr (assoc key (agy--read-projects))))
+         (chosen (agy--prompt-project-name key current)))
+    (if chosen
+        (progn
+          (agy--save-mapping key chosen)
+          (message "Mapped %s -> agy project %S" key chosen))
+      (message "Skipped; no agy project saved for %s" key))))
+
+(defun agy--forget-project-for-root (root)
+  "Remove the saved Antigravity project mapping for ROOT."
+  (let* ((key (agy--normalize-dir root))
+         (alist (agy--read-projects))
+         (new-alist (assoc-delete-all key alist)))
+    (if (= (length alist) (length new-alist))
+        (message "No saved agy project mapping for %s" key)
+      (agy--write-projects new-alist)
+      (message "Removed agy project mapping for %s" key))))
+
 ;;; Project-scoped interactive commands
 
 ;;;###autoload
@@ -221,62 +347,41 @@ Like \\[universal-argument] `agy'."
 Always goes through `project.el' (prompting if not inside a project,
 like `ghostel-project').  Prompts for the Antigravity `--project' name
 the first time a project is used and persists the mapping in
-`agy-projects-file'.
+`agy-projects-file'.  Leaving the prompt empty skips `--project' without
+saving, so you will be prompted again next time.
 
 With prefix argument PROMPT (\\[universal-argument]), re-prompt for the
 Antigravity project name and update the saved mapping."
   (interactive "P")
-  (let* ((proj (project-current t))
-         (root (agy--normalize-dir (project-root proj)))
-         (agy-proj (agy--resolve-project-name root prompt))
-         (pattern `((kind . agy) (scope . project) (project-root . ,root)))
-         (existing (and (not prompt) (agy--find-live-buffer pattern))))
-    (if existing
-        (pop-to-buffer existing agy-display-buffer-action)
-      (agy--launch root
-                   (agy--project-buffer-name proj)
-                   (append (list "--project" agy-proj) agy-extra-args)
-                   (append pattern `((agy-project . ,agy-proj)))
-                   (and prompt (agy--find-live-buffer pattern))))))
+  (let ((proj (project-current t)))
+    (agy--open-for-root (project-root proj)
+                        prompt
+                        nil
+                        (agy--project-buffer-name proj))))
 
 ;;;###autoload
 (defun agy-project-new (&optional prompt)
   "Start a new Antigravity CLI buffer for the current `project.el' project.
+Leaving the project prompt empty skips `--project' without saving.
 With prefix argument PROMPT, also re-prompt for the Antigravity project name."
   (interactive "P")
-  (let* ((proj (project-current t))
-         (root (agy--normalize-dir (project-root proj)))
-         (agy-proj (agy--resolve-project-name root prompt)))
-    (agy--launch root
-                 (agy--project-buffer-name proj)
-                 (append (list "--project" agy-proj) agy-extra-args)
-                 `((kind . agy)
-                   (scope . project)
-                   (project-root . ,root)
-                   (agy-project . ,agy-proj))
-                 t)))
+  (let ((proj (project-current t)))
+    (agy--open-for-root (project-root proj)
+                        prompt
+                        t
+                        (agy--project-buffer-name proj))))
 
 ;;;###autoload
 (defun agy-set-project ()
   "Set the Antigravity `--project' name for the current `project.el' project."
   (interactive)
-  (let* ((root (agy--normalize-dir (project-root (project-current t))))
-         (current (cdr (assoc root (agy--read-projects))))
-         (chosen (agy--prompt-project-name root current)))
-    (agy--save-mapping root chosen)
-    (message "Mapped %s -> agy project %S" root chosen)))
+  (agy--set-project-for-root (project-root (project-current t))))
 
 ;;;###autoload
 (defun agy-forget-project ()
   "Remove the saved Antigravity project mapping for the current project."
   (interactive)
-  (let* ((root (agy--normalize-dir (project-root (project-current t))))
-         (alist (agy--read-projects))
-         (new-alist (assoc-delete-all root alist)))
-    (if (= (length alist) (length new-alist))
-        (message "No saved agy project mapping for %s" root)
-      (agy--write-projects new-alist)
-      (message "Removed agy project mapping for %s" root))))
+  (agy--forget-project-for-root (project-root (project-current t))))
 
 ;;;###autoload
 (with-eval-after-load 'project

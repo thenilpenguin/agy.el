@@ -132,7 +132,8 @@ not include the following line."
                           (expand-file-name rel-file (or top default-directory)))))
       (unless abs-file
         (user-error "Could not determine file for this diff hunk"))
-      (let* ((root (agy-annotate--project-root-for abs-file))
+      (let* ((root (or (agy-annotate--project-root-for abs-file)
+                       (and top (agy--normalize-dir top))))
              (s-line (or start-line 1))
              (e-line (max s-line (or end-line s-line))))
         (list :root root
@@ -244,8 +245,12 @@ not include the following line."
 
 (defun agy-annotate--current-scope-root ()
   "Return the normalized project root for current buffer, or nil."
-  (when-let* ((proj (project-current nil)))
-    (agy--normalize-dir (project-root proj))))
+  (or (when-let* ((proj (project-current nil)))
+        (agy--normalize-dir (project-root proj)))
+      (when (and (derived-mode-p 'magit-mode)
+                 (fboundp 'magit-toplevel))
+        (when-let* ((top (magit-toplevel)))
+          (agy--normalize-dir top)))))
 
 (defun agy-annotate--target-buffer (root)
   "Find the live `agy' buffer matching ROOT (or default scope when nil)."
@@ -254,7 +259,7 @@ not include the following line."
                    `((kind . agy) (scope . default) (name . ,agy-buffer-name)))))
     (or (agy--find-live-buffer pattern)
         (if root
-            (user-error "No live agy buffer for %s; open one with C-x p a first"
+            (user-error "No live agy buffer for %s; open one with C-x p a (or , a in Magit) first"
                         root)
           (user-error "No live agy buffer; open one with C-c A first")))))
 
