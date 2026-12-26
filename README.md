@@ -9,8 +9,8 @@ Lightweight Emacs integration for the Antigravity CLI (`agy`), powered by `ghost
 - **`M-x agy-new`**: Always creates a new `*agy*<N>` buffer in `default-directory`.
 
 ### Remote agents
-- **`M-x agy-remote`**: Opens or switches to a remote-agent buffer (`agy --remote-agent`) independently of `project.el`. Prompts for an optional `--project` name; leaving it empty skips `--project` without saving anything. With `C-u`, creates a new buffer.
-- **`M-x agy-remote-new`**: Always creates a new remote-agent buffer (`agy --remote-agent`).
+- **`M-x agy-remote`**: Opens or switches to a remote-agent buffer (`agy --remote-agent`) independently of `project.el`, starting in `agy-remote-directory` (default `~/`). Prompts for an optional `--project` name; leaving it empty skips `--project` without saving anything. With `C-u`, creates a new buffer.
+- **`M-x agy-remote-new`**: Always creates a new remote-agent buffer (`agy --remote-agent`) in `agy-remote-directory` (default `~/`).
 
 ### Project-scoped (`project.el`)
 - **`C-x p a` (`agy-project`)**: Always goes through `project.el` (`(project-current t)`), opens or switches to `*<project>-agy*` at the project root with optional `agy --project <name>` (prompting once and saving the mapping in `~/.config/emacs/agy-projects.eld`). Leaving the prompt empty skips `--project` without saving anything, so it will prompt again next time. With `C-u`, re-prompts and updates the mapping.
