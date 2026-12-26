@@ -13,7 +13,8 @@
 ;; - `agy' / `agy-new': non-project sessions in `default-directory'
 ;;   without `--project' (opens the default Antigravity project).
 ;; - `agy-remote' / `agy-remote-new': remote-agent sessions running
-;;   `agy --remote-agent' with optional `--project', not tied to `project.el'.
+;;   `agy --remote-agent' with optional `--project', not tied to `project.el',
+;;   started in `agy-remote-directory' (default `~/').
 ;; - `agy-project' / `agy-project-new': `project.el'-scoped sessions at
 ;;   the project root with optional `--project <name>', prompting on
 ;;   first use and persisting the mapping in `agy-projects-file' (leaving
@@ -66,18 +67,23 @@
   :type 'string
   :group 'agy)
 
+(defcustom agy-remote-directory "~/"
+  "Working directory for remote-agent `agy' sessions."
+  :type 'directory
+  :group 'agy)
+
 (defcustom agy-projects-file
   (expand-file-name "agy-projects.eld" user-emacs-directory)
   "File storing the alist mapping `project.el' roots to Antigravity projects."
   :type 'file
   :group 'agy)
 
-(defcustom agy-display-buffer-action
-  '((display-buffer-reuse-window display-buffer-in-side-window)
-    (side . right)
-    (window-width . 0.45))
-  "Display action passed to `pop-to-buffer' when opening an `agy' buffer."
-  :type 'sexp
+(defcustom agy-display-buffer-action nil
+  "Display action passed to `pop-to-buffer' when opening an `agy' buffer.
+When nil, use Emacs's default `display-buffer' behavior (standard split
+and `display-buffer-alist')."
+  :type '(choice (const :tag "Default Emacs display-buffer behavior" nil)
+                 (sexp :tag "Custom display-buffer action"))
   :group 'agy)
 
 (defvar-local agy-project-name nil
@@ -208,7 +214,7 @@ When NEW-BUFFER is non-nil, always generate a fresh buffer name."
          (full-identity (append identity
                                 `((command . (,agy-program . ,args))))))
     (with-current-buffer buf
-      (setq default-directory (expand-file-name dir)))
+      (setq default-directory (file-name-as-directory (expand-file-name dir))))
     ;; Display the buffer first so `ghostel-exec' sizes the PTY to the window.
     (pop-to-buffer buf agy-display-buffer-action)
     (let ((process-environment (append agy-environment process-environment)))
@@ -262,9 +268,9 @@ Like \\[universal-argument] `agy'."
 ;;;###autoload
 (defun agy-remote (&optional arg)
   "Open or switch to a remote-agent Antigravity CLI buffer (`agy --remote-agent').
-Not tied to `project.el'.  When spawning a new buffer, prompts for an
-optional Antigravity `--project' name; leaving the prompt empty skips
-`--project' without saving anything.
+Not tied to `project.el'.  Runs in `agy-remote-directory' (default `~/').
+When spawning a new buffer, prompts for an optional Antigravity `--project'
+name; leaving the prompt empty skips `--project' without saving anything.
 With prefix argument ARG (\\[universal-argument]), always create a new buffer."
   (interactive "P")
   (let* ((pattern '((kind . agy) (scope . remote)))
@@ -272,7 +278,7 @@ With prefix argument ARG (\\[universal-argument]), always create a new buffer."
     (if existing
         (pop-to-buffer existing agy-display-buffer-action)
       (let ((agy-proj (agy--prompt-project-name)))
-        (agy--launch default-directory
+        (agy--launch agy-remote-directory
                      (agy--remote-buffer-name agy-proj)
                      (agy--remote-args agy-proj)
                      (agy--remote-identity agy-proj)
